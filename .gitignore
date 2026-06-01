@@ -1,0 +1,18 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Secrets / generated files
+*.pem
+.env
+ansible/inventory.ini
+ansible/public_ip.txt
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

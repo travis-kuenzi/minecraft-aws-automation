@@ -1,0 +1,16 @@
+[Unit]
+Description=Minecraft Server
+After=network.target
+
+[Service]
+User={{ minecraft_user }}
+Group={{ minecraft_user }}
+WorkingDirectory={{ minecraft_dir }}
+ExecStart=/usr/bin/java -Xms{{ minecraft_memory_min }} -Xmx{{ minecraft_memory_max }} -jar {{ minecraft_dir }}/server.jar nogui
+ExecStop=/bin/kill -s SIGINT $MAINPID
+Restart=on-failure
+SuccessExitStatus=0 130
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,117 @@
+---
+- name: Configure Minecraft server
+  hosts: minecraft
+  become: true
+  vars:
+    minecraft_user: minecraft
+    minecraft_dir: /opt/minecraft
+    minecraft_memory_min: 512M
+    minecraft_memory_max: 768M
+    minecraft_version: "1.21.1"
+
+  tasks:
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install Java and required packages
+      ansible.builtin.apt:
+        name:
+          - openjdk-21-jre-headless
+          - curl
+          - jq
+        state: present
+
+    - name: Create minecraft system user
+      ansible.builtin.user:
+        name: "{{ minecraft_user }}"
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Create Minecraft directory
+      ansible.builtin.file:
+        path: "{{ minecraft_dir }}"
+        state: directory
+        owner: "{{ minecraft_user }}"
+        group: "{{ minecraft_user }}"
+        mode: "0755"
+
+    - name: Read Mojang version manifest
+      ansible.builtin.uri:
+        url: https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
+        return_content: true
+      register: version_manifest
+
+    - name: Set selected Minecraft release metadata URL
+      ansible.builtin.set_fact:
+        selected_release_id: "{{ minecraft_version }}"
+        selected_release_url: "{{ (version_manifest.json.versions | selectattr('id', 'equalto', minecraft_version) | list | first).url }}"
+
+    - name: Read selected Minecraft release metadata
+      ansible.builtin.uri:
+        url: "{{ selected_release_url }}"
+        return_content: true
+      register: release_metadata
+
+    - name: Download selected Minecraft server jar
+      ansible.builtin.get_url:
+        url: "{{ release_metadata.json.downloads.server.url }}"
+        dest: "{{ minecraft_dir }}/server.jar"
+        owner: "{{ minecraft_user }}"
+        group: "{{ minecraft_user }}"
+        mode: "0644"
+
+    - name: Write EULA acceptance file
+      ansible.builtin.copy:
+        dest: "{{ minecraft_dir }}/eula.txt"
+        content: "eula=true\n"
+        owner: "{{ minecraft_user }}"
+        group: "{{ minecraft_user }}"
+        mode: "0644"
+
+    - name: Write server properties
+      ansible.builtin.template:
+        src: server.properties.j2
+        dest: "{{ minecraft_dir }}/server.properties"
+        owner: "{{ minecraft_user }}"
+        group: "{{ minecraft_user }}"
+        mode: "0644"
+      notify: Restart minecraft
+
+    - name: Install systemd service
+      ansible.builtin.template:
+        src: minecraft.service.j2
+        dest: /etc/systemd/system/minecraft.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart minecraft
+
+    - name: Enable and start Minecraft service
+      ansible.builtin.systemd:
+        name: minecraft
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Show installed Minecraft version
+      ansible.builtin.debug:
+        msg: "Minecraft {{ selected_release_id }} installed and running."
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart minecraft
+      ansible.builtin.systemd:
+        name: minecraft
+        state: restarted
